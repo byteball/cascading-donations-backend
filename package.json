@@ -19,10 +19,11 @@
 		"@fastify/sensible": "^5.5.0",
 		"aabot": "git+https://github.com/byteball/aabot.git",
 		"axios": "^0.24.0",
-		"convert-svg-to-png": "^0.6.4",
+		"convert-svg-to-png": "^0.7.1",
 		"discord.js": "12.2.0",
 		"fastify": "^4.24.3",
-		"ocore": "git+https://github.com/byteball/ocore.git"
+		"ocore": "git+https://github.com/byteball/ocore.git",
+		"puppeteer": "^24.10.1"
 	},
 	"resolutions": {
 	}

@@ -5,7 +5,7 @@ module.exports = async (request, reply) => {
   const page = request.query?.page || 1;
   const limit = request.query?.limit && !isNaN(Number(request.query?.limit)) ? Number(request.query?.limit) : 100;
 
-  if (isNaN(Number(page)) || page < 1 || limit ? false : limit > 200) return reply.badRequest();
+  if (isNaN(Number(page)) || page < 1 || limit < 1 || limit > 200) return reply.badRequest();
 
   const total = await db.query(`SELECT COUNT(*) as total FROM ${conf.prefix}_total_donated`, []).then(([d]) => d.total);
 

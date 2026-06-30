@@ -10,7 +10,7 @@ module.exports = async (request, reply) => {
   const donor = String(request.query?.donor || "").toUpperCase();
   const limit = request.query?.limit && !isNaN(Number(request.query?.limit)) ? Number(request.query?.limit) : 10;
 
-  if (isNaN(Number(page)) || (page < 1) || (limit ? false : limit > 200) || (donor && !isValidAddress(donor))) return reply.badRequest();
+  if (isNaN(Number(page)) || (page < 1) || (limit < 1 || limit > 200) || (donor && !isValidAddress(donor))) return reply.badRequest();
 
   let filter = "";
   const params = [];

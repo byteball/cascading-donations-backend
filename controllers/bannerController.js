@@ -1,9 +1,32 @@
-const { convert } = require('convert-svg-to-png');
+const { createConverter } = require('convert-svg-to-png');
+const puppeteer = require('puppeteer');
 const { getRules } = require("../utils")
 
 const truncate = (input, length) => input.length > length ? `${input.substring(0, length)}...` : input;
 
+// Escape user-controlled text before embedding it in the returned SVG. Otherwise a crafted
+// `owner/repo` can inject elements / break the SVG (reflected XSS, since the SVG is served
+// as a document with Content-Type image/svg+xml).
+const XML_ESCAPES = { '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' };
+const escapeXml = (input) => String(input).replace(/[<>&"']/g, (c) => XML_ESCAPES[c]);
+
 const FILE_EXTENSION = ".png";
+
+// Reuse a single headless browser across requests instead of launching one Chromium per PNG
+// request. The converter opens (and closes) a fresh page per convert(), so it is safe for
+// concurrent requests. If the browser dies, drop it so the next request relaunches it.
+let converterPromise = null;
+const getConverter = () => {
+  if (!converterPromise) {
+    converterPromise = puppeteer.launch()
+      .then((browser) => {
+        browser.on('disconnected', () => { converterPromise = null; });
+        return createConverter({ browser });
+      })
+      .catch((err) => { converterPromise = null; throw err; });
+  }
+  return converterPromise;
+};
 
 module.exports = bannerController = async (request, reply) => {
   const { owner, repo } = (request.params || {});
@@ -32,30 +55,29 @@ module.exports = bannerController = async (request, reply) => {
 
       ${exist && `<g style="user-select: none; -ms-user-select: none; -moz-user-select: none; -khtml-user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; color: #2D2C2C;">
         <line stroke-linecap="round" x1="15" y1="100" x2="80" y2="100" stroke-width="5" stroke="#ddd" />
-        <text x="100" font-family="Segoe UI, Ubuntu, Sans-Serif" className="unselectable" y="105">${truncate(fullName, 26)} - ${percentForOwner}%</text>
+        <text x="100" font-family="Segoe UI, Ubuntu, Sans-Serif" className="unselectable" y="105">${escapeXml(truncate(fullName, 26))} - ${percentForOwner}%</text>
       </g>`}
 
       ${rulesNotForOwner.map((r, i) => `<g>
         <line stroke-linecap="round" x1="32" y1="${100 + (i === rulesNotForOwner.length - 1 ? 20 : 22) * i}" x2="32" y2="${125 + (i === rulesNotForOwner.length - 1 ? 20 : 22) * i}" stroke-width="5" stroke="#ddd" />
         <line stroke-linecap="round" x1="32" y1="${120 + 20 * i}" x2="100" y2="${120 + 20 * i}" stroke-width="5" stroke="#ddd" />
-        <g style="user-select: none; -ms-user-select: none; -moz-user-select: none; -khtml-user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; color: #2D2C2C;"><text font-family="Segoe UI, Ubuntu, Sans-Serif" font-weight="300" className="unselectable" x="120" y="${125 + 20 * i}">${truncate(r.repo.replace(/(<([^>]+)>)/gi, ""), 24)} - ${r.percent}%</text></g>
+        <g style="user-select: none; -ms-user-select: none; -moz-user-select: none; -khtml-user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; color: #2D2C2C;"><text font-family="Segoe UI, Ubuntu, Sans-Serif" font-weight="300" className="unselectable" x="120" y="${125 + 20 * i}">${escapeXml(truncate(r.repo, 24))} - ${r.percent}%</text></g>
       </g>`).join(" ")}
     </svg>
   `;
 
     if (isPNG) {
-      reply.headers({
-        'Content-Type': 'image/png',
-        'Cache-Control': 'max-age=7200'
-      })
-
       try {
-        const png = await convert(svg);
+        const converter = await getConverter();
+        const png = await converter.convert(svg);
 
-        return reply.send(png);
+        return reply
+          .header('Content-Type', 'image/png')
+          .header('Cache-Control', 'max-age=7200')
+          .send(png);
       } catch (e) {
         console.error('convert error', e);
-        return;
+        return reply.code(500).send({ error: 'failed to render banner' });
       }
 
     } else {
