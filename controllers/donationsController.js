@@ -1,16 +1,16 @@
 const db = require('ocore/db.js');
 const conf = require('ocore/conf.js');
-const { isValidAddress } = require('ocore/validation_utils');
+const { isValidAddress, isPositiveInteger } = require('ocore/validation_utils');
 
 module.exports = async (request, reply) => {
-  const page = request.query?.page || 1;
+  const page = Number(request.query?.page) || 1;
 
   const owner = String(request.query?.owner || "").toLowerCase();
   const repo = String(request.query?.repo || "").toLowerCase();
   const donor = String(request.query?.donor || "").toUpperCase();
   const limit = request.query?.limit && !isNaN(Number(request.query?.limit)) ? Number(request.query?.limit) : 10;
 
-  if (isNaN(Number(page)) || (page < 1) || (limit < 1 || limit > 200) || (donor && !isValidAddress(donor))) return reply.badRequest();
+  if (!isPositiveInteger(page) || (page < 1 || page > 1000) || (limit < 1 || limit > 200 || !isPositiveInteger(limit)) || (donor && !isValidAddress(donor))) return reply.badRequest();
 
   let filter = "";
   const params = [];
