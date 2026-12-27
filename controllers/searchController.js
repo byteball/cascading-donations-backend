@@ -3,6 +3,7 @@ const conf = require('ocore/conf.js');
 
 const CACHE_STORAGE_TIME = 20; // minutes
 const GITHUB_SEARCH_RATE_LIMIT = 28; // req/min for 1 token
+const MAX_QUERY_LENGTH = 256; // GitHub rejects longer search queries
 
 
 const limiter = {
@@ -16,7 +17,8 @@ module.exports = async (request, reply) => {
   const currentMinute = new Date().getMinutes();
   const query = request.query.q;
 
-  if (!query) return reply.badRequest();
+  // `?q=a&q=b` arrives as an array, so require a string
+  if (typeof query !== 'string' || !query.trim() || query.length > MAX_QUERY_LENGTH) return reply.badRequest();
 
   if (currentMinute !== limiter.minute) {
     limiter.limits = conf.github_tokens.reduce((a, v) => ({ ...a, [v]: GITHUB_SEARCH_RATE_LIMIT }), {});
@@ -28,7 +30,8 @@ module.exports = async (request, reply) => {
     limiter.lastCacheClearTime = Date.now() / 1000;
   }
 
-  if (!(query in limiter.requests)) {
+  // own-property check, so that `q=constructor` etc. is not taken for a cached result
+  if (!Object.prototype.hasOwnProperty.call(limiter.requests, query)) {
     // this request is not in the cache
     const activeToken = Object.keys(limiter.limits).find((token) => limiter.limits[token] > 0);
 

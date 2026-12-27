@@ -34,10 +34,12 @@ module.exports = bannerController = async (request, reply) => {
 
   const isPNG = owner && repo;
 
-  if ((query ? query.split("/").length !== 2 : (!owner || !repo || !String(repo).endsWith(FILE_EXTENSION)))) {
+  const queryParts = query.split("/");
+
+  if ((query ? (queryParts.length !== 2 || !queryParts[0] || !queryParts[1]) : (!owner || !repo || !String(repo).endsWith(FILE_EXTENSION) || repo.length === FILE_EXTENSION.length))) {
     reply.badRequest();
   } else {
-    const fullName = String(isPNG ? `${owner}/${repo.replace(FILE_EXTENSION, "")}` : query).toLowerCase();
+    const fullName = String(isPNG ? `${owner}/${repo.endsWith(FILE_EXTENSION) ? repo.slice(0, -FILE_EXTENSION.length) : repo}` : query).toLowerCase();
 
     const [rules, exist] = await getRules(fullName);
     const percentForOwner = rules[fullName] || 0;
