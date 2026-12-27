@@ -38,9 +38,21 @@ module.exports = async (request, reply) => {
       try {
         data = await searchRepos(query, activeToken);
       } catch (e) {
-        limiter.limits[activeToken] = 0;
+        const status = e.response?.status;
 
-        return reply.tooManyRequests();
+        if (status === 422) {
+          // GitHub rejected the query itself (e.g. `owner/name` with a nonexistent owner): nothing found
+          data = [];
+        } else if (status === 403 || status === 429) {
+          // only a real rate limit response exhausts the token
+          limiter.limits[activeToken] = 0;
+
+          return reply.tooManyRequests();
+        } else {
+          console.error('search error', e.message);
+
+          return reply.serviceUnavailable();
+        }
       }
 
       limiter.requests[query] = data;
