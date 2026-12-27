@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const { createConverter } = require('convert-svg-to-png');
 const puppeteer = require('puppeteer');
 const { getRules } = require("../utils")
@@ -26,6 +27,32 @@ const getConverter = () => {
       .catch((err) => { converterPromise = null; throw err; });
   }
   return converterPromise;
+};
+
+// Cache of rendered PNGs, keyed by a hash of the SVG they were rendered from. Because the key is
+// the content, an entry can never be stale: when a repo's rules change, its SVG changes and a new
+// PNG is rendered. All repos without rules produce the same SVG, so they share a single entry.
+// The values are promises, so concurrent requests for the same banner share one render.
+const PNG_CACHE_MAX_ENTRIES = 500;
+const pngCache = new Map(); // insertion order = least recently used first
+
+const getPng = (svg) => {
+  const key = crypto.createHash('sha256').update(svg).digest('hex');
+  let pngPromise = pngCache.get(key);
+
+  if (pngPromise) {
+    pngCache.delete(key); // re-inserted below as the most recently used
+  } else {
+    pngPromise = getConverter().then((converter) => converter.convert(svg));
+    // don't cache failures
+    pngPromise.catch(() => { if (pngCache.get(key) === pngPromise) pngCache.delete(key); });
+  }
+
+  pngCache.set(key, pngPromise);
+
+  if (pngCache.size > PNG_CACHE_MAX_ENTRIES) pngCache.delete(pngCache.keys().next().value);
+
+  return pngPromise;
 };
 
 module.exports = bannerController = async (request, reply) => {
@@ -70,8 +97,7 @@ module.exports = bannerController = async (request, reply) => {
 
     if (isPNG) {
       try {
-        const converter = await getConverter();
-        const png = await converter.convert(svg);
+        const png = await getPng(svg);
 
         return reply
           .header('Content-Type', 'image/png')
